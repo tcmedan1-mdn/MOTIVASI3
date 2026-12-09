@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Kesuksesan Sejati - Abdi TAX</title>
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:#0b1220;font-family:system-ui,-apple-system,sans-serif;color:#fff;-webkit-user-select:none;user-select:none}
+    #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+    #gl{position:fixed;inset:0;width:100%;height:100%;z-index:1;touch-action:none;display:block}
+    .bar{position:fixed;left:0;right:0;bottom:calc(22px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;gap:16px;z-index:3}
+    .btn{display:flex;align-items:center;gap:8px;padding:14px 24px;border:none;border-radius:32px;font-size:16px;font-weight:700;color:#111;background:#facc15;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+    .btn.rec{background:#fff}
+    .btn.rec .dot{width:14px;height:14px;border-radius:50%;background:#ef4444}
+    .btn.rec.on{background:#ef4444;color:#fff}
+    .btn.rec.on .dot{background:#fff;border-radius:3px}
+    .btn:active{transform:scale(.96)}
+    #info{position:fixed;top:calc(14px + env(safe-area-inset-top,0px));left:0;right:0;text-align:center;font-size:12px;text-shadow:0 1px 4px #000;z-index:3;pointer-events:none}
+    #timer{display:none;position:fixed;top:calc(40px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:#ef4444;padding:4px 12px;border-radius:14px;font-size:13px;font-weight:700;z-index:3}
+    #izin{position:fixed;top:calc(60px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:4;display:none;padding:10px 18px;border:none;border-radius:20px;background:#fff;color:#111;font-weight:600}
+    #modal{position:fixed;inset:0;z-index:10;background:rgba(2,6,23,.94);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px;box-sizing:border-box}
+    #modal .media{max-width:100%;max-height:68vh;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.6)}
+    #modal .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+    #modal .btn.sec{background:#e2e8f0}
+    #modal .btn.x{background:transparent;color:#fff;border:1px solid #64748b}
+    #catatan{font-size:12px;opacity:.7;text-align:center;max-width:320px;min-height:16px}
+  </style>
+</head>
+<body>
+  <video id="cam" autoplay muted playsinline></video>
+  <canvas id="gl"></canvas>
+  <div id="info">Memuat teks 3D...</div>
+  <div id="timer">&#9679; 00:00</div>
+  <button id="izin">Izinkan kamera</button>
+
+  <div class="bar">
+    <button class="btn" id="foto">&#128247; Foto</button>
+    <button class="btn rec" id="rekam"><span class="dot"></span><span id="rekamLabel">Rekam</span></button>
+  </div>
+
+  <div id="modal">
+    <div id="preview"></div>
+    <div class="row">
+      <button class="btn" id="bagikan">Bagikan</button>
+      <button class="btn sec" id="simpan">Simpan</button>
+      <button class="btn x" id="tutup">Tutup</button>
+    </div>
+    <div id="catatan"></div>
+  </div>
+
+  <script type="importmap">
+  {"imports":{
+    "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }}
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const $ = id => document.getElementById(id);
+    const video = $('cam'), glCanvas = $('gl'), info = $('info');
+    const NAMA_FILE = "kesuksesan-sejati";
+    const SHARE_JUDUL = "Kesuksesan Sejati - Abdi TAX";
+    const SHARE_TEKS = "Kesuksesan sejati. Berawal dari kegagalan yang datang silih berganti, terus hadapi sampai sukses itu sendiri yang datang menghampiri. - Abdi TAX";
+    const GLB_FILE = "motivasi.glb";
+
+    /* ---------- Kamera ---------- */
+    async function mulaiKamera(){
+      try{
+        const s = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+        video.srcObject = s; $('izin').style.display = 'none'; video.play().catch(()=>{});
+      }catch(e){ $('izin').style.display = 'block'; }
+    }
+    $('izin').addEventListener('click', mulaiKamera);
+    if(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) mulaiKamera();
+
+    /* ---------- Three.js ---------- */
+    const renderer = new THREE.WebGLRenderer({canvas:glCanvas, alpha:true, antialias:true, preserveDrawingBuffer:true});
+    renderer.setClearColor(0x000000, 0);
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const dir = new THREE.DirectionalLight(0xffffff, 1.2); dir.position.set(1,2,3); scene.add(dir);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 50);
+    const controls = new OrbitControls(camera, glCanvas);
+    controls.enablePan = false; controls.enableDamping = true;
+
+    const holder = new THREE.Group(); scene.add(holder);
+    let halfW = 0.6, halfH = 0.27;   // diperbarui otomatis setelah model dimuat
+    let interacted = false;
+    controls.addEventListener('start', () => { interacted = true; });
+
+    new GLTFLoader().load(GLB_FILE, g => {
+      const m = g.scene;
+      const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3());
+      m.position.sub(c);              // pusatkan model
+      const sz = box.getSize(new THREE.Vector3()); halfW = sz.x/2; halfH = sz.y/2;
+      holder.add(m);
+      fit();
+      info.textContent = 'Geser untuk memutar \u2022 cubit untuk zoom';
+    }, undefined, () => { info.textContent = 'Gagal memuat ' + GLB_FILE; });
+
+    function fit(){
+      const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+      const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const dW = (halfW / 0.9) / (t * camera.aspect), dH = (halfH / 0.8) / t;
+      const d = Math.max(dW, dH) + 0.05;
+      camera.position.set(0, 0, d);
+      controls.minDistance = d * 0.5; controls.maxDistance = d * 2.2; controls.update();
+    }
+    addEventListener('resize', fit); fit();
+
+    /* ---------- Gabung kamera + teks 3D ---------- */
+    function gambarFrame(ctx, W, H){
+      const g = ctx.createLinearGradient(0,0,0,H); g.addColorStop(0,'#1e293b'); g.addColorStop(1,'#020617');
+      ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+      const vw = video.videoWidth, vh = video.videoHeight;
+      if(vw && vh){
+        const s = Math.max(W/vw, H/vh), dw = vw*s, dh = vh*s;
+        ctx.drawImage(video, (W-dw)/2, (H-dh)/2, dw, dh);   // sama seperti object-fit: cover
+      }
+      ctx.drawImage(glCanvas, 0, 0, W, H);
+    }
+
+    let recording = false;
+    function loop(){
+      requestAnimationFrame(loop);
+      if(!interacted) holder.rotation.y = Math.sin(performance.now()/1200) * 0.18;  // goyang halus
+      controls.update();
+      renderer.render(scene, camera);
+      if(recording) gambarFrame(recCtx, recCanvas.width, recCanvas.height);
+    }
+    loop();
+
+    /* ---------- Foto ---------- */
+    $('foto').addEventListener('click', () => {
+      renderer.render(scene, camera);
+      const c = document.createElement('canvas');
+      c.width = glCanvas.width; c.height = glCanvas.height;
+      gambarFrame(c.getContext('2d'), c.width, c.height);
+      c.toBlob(b => tampilkan(b, 'image/png', 'png'), 'image/png');
+    });
+
+    /* ---------- Rekam ---------- */
+    let recCanvas, recCtx, recorder, chunks = [], timerId, t0, autoStop;
+    function pilihMime(){
+      const kand = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+      return kand.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+    }
+    function mulaiRekam(){
+      if(!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream){
+        alert('Browser ini belum mendukung rekam video. Gunakan tombol Foto, atau buka lewat Chrome / Safari terbaru.'); return;
+      }
+      const s = Math.min(1, 1280 / Math.max(glCanvas.width, glCanvas.height));
+      recCanvas = document.createElement('canvas');
+      recCanvas.width = Math.round(glCanvas.width * s / 2) * 2;
+      recCanvas.height = Math.round(glCanvas.height * s / 2) * 2;
+      recCtx = recCanvas.getContext('2d');
+      gambarFrame(recCtx, recCanvas.width, recCanvas.height);
+      const mime = pilihMime();
+      const stream = recCanvas.captureStream(30);
+      recorder = new MediaRecorder(stream, mime ? {mimeType:mime, videoBitsPerSecond:4000000} : {});
+      chunks = [];
+      recorder.ondataavailable = e => { if(e.data && e.data.size) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const tipe = recorder.mimeType || mime || 'video/webm';
+        const blob = new Blob(chunks, {type:tipe});
+        tampilkan(blob, tipe, tipe.includes('mp4') ? 'mp4' : 'webm');
+      };
+      recorder.start(250); recording = true;
+      $('rekam').classList.add('on'); $('rekamLabel').textContent = 'Stop';
+      $('foto').style.display = 'none';
+      t0 = Date.now(); $('timer').style.display = 'block';
+      timerId = setInterval(() => {
+        const d = Math.floor((Date.now()-t0)/1000);
+        $('timer').textContent = '\u25CF ' + String(Math.floor(d/60)).padStart(2,'0') + ':' + String(d%60).padStart(2,'0');
+      }, 500);
+      autoStop = setTimeout(berhentiRekam, 60000);   // maksimal 60 detik
+    }
+    function berhentiRekam(){
+      if(!recording) return;
+      recording = false; clearInterval(timerId); clearTimeout(autoStop);
+      $('rekam').classList.remove('on'); $('rekamLabel').textContent = 'Rekam';
+      $('foto').style.display = ''; $('timer').style.display = 'none';
+      try{ recorder.stop(); }catch(e){}
+    }
+    $('rekam').addEventListener('click', () => recording ? berhentiRekam() : mulaiRekam());
+
+    /* ---------- Pratinjau, bagikan, simpan ---------- */
+    let hasil = null;
+    function tampilkan(blob, tipe, ext){
+      if(hasil) URL.revokeObjectURL(hasil.url);
+      hasil = {blob, tipe, ext, url: URL.createObjectURL(blob), nama: NAMA_FILE + '.' + ext};
+      const box = $('preview'); box.innerHTML = '';
+      const el = tipe.startsWith('video') ? document.createElement('video') : document.createElement('img');
+      el.className = 'media'; el.src = hasil.url;
+      if(el.tagName === 'VIDEO'){ el.controls = true; el.autoplay = true; el.loop = true; el.muted = true; el.setAttribute('playsinline',''); }
+      box.appendChild(el);
+      $('catatan').textContent = '';
+      $('modal').style.display = 'flex';
+    }
+    $('tutup').addEventListener('click', () => {
+      $('modal').style.display = 'none'; $('preview').innerHTML = '';
+      if(hasil){ URL.revokeObjectURL(hasil.url); hasil = null; }
+    });
+    $('simpan').addEventListener('click', () => {
+      if(!hasil) return;
+      const a = document.createElement('a'); a.href = hasil.url; a.download = hasil.nama;
+      document.body.appendChild(a); a.click(); a.remove();
+      $('catatan').textContent = 'File disimpan ke folder Unduhan HP kamu.';
+    });
+    $('bagikan').addEventListener('click', async () => {
+      if(!hasil) return;
+      const file = new File([hasil.blob], hasil.nama, {type: hasil.tipe.split(';')[0]});
+      try{
+        if(navigator.canShare && navigator.canShare({files:[file]})){
+          await navigator.share({files:[file], title: SHARE_JUDUL, text: SHARE_TEKS});
+        }else{
+          $('simpan').click();
+          $('catatan').textContent = 'Browser tidak bisa membagikan langsung. File sudah disimpan, silakan kirim lewat WhatsApp atau Instagram dari galeri.';
+        }
+      }catch(e){ /* dibatalkan pengguna */ }
+    });
+  </script>
+</body>
+</html>
